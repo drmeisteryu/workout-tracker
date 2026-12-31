@@ -1892,7 +1892,8 @@ function renderPlan(){
     <div class="plines">${(!isFree()&&s&&s.tip)?`<b>${esc(s.tip)}</b>`:''}${lines.map((x,i)=>`${((!isFree()&&s&&s.tip)||i)?'<br>':''}· ${esc(x)}`).join('')}</div>
     ${habitRow(t)}</div>`;
 
-  if(!state.plan) html+=`<div class="card"><h3>내 계획 파일</h3><div class="advice">⚙️ → <b>내 계획 파일 가져오기</b>에서 계획 파일(.json)을 한 번 불러오면, 체크 이름·주별 할 일·메모·기준 수치가 채워지고 다른 기기에도 동기화됩니다.</div></div>`;
+  if(!state.plan) html+=`<div class="card"><h3>내 계획 파일</h3><div class="advice">⚙️ → <b>내 계획 파일 가져오기</b>에서 계획 파일(.json)을 한 번 불러오면, 체크 이름·주별 할 일·메모·기준 수치가 채워지고 다른 기기에도 동기화됩니다.</div>
+    <button class="addbtn" style="margin-top:10px" onclick="importPlan()">🧭 내 계획 가져오기</button></div>`;
 
   // 주간 요약 (최근 8주, 이번 주가 맨 위)
   const curMon=mondayOf(t), base=p.baseWeek?weekStats(p.baseWeek).sum:null;
@@ -1984,14 +1985,32 @@ function saveScore(i){ const e={d:strOf('sc_d')||todayISO(),label:strOf('sc_labe
 function delScore(i){ if(!confirm('이 점수를 지울까요?')) return; measureOf().scores.splice(i,1); saveState(state); closeModal(); renderPlan(); }
 /* 계획 파일(.json) 가져오기: {plan:{…}, measure:{body:[],labs:{},scores:[]}}
    계획은 통째로 바꾸고, 측정값은 이미 있는 날짜·달은 건드리지 않고 없는 것만 더한다. */
-function importPlan(){
-  const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
-  inp.onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader();
-    r.onload=()=>{ try{ applyPlanFile(JSON.parse(r.result)); closeModal(); renderAll(); switchTab('plan'); toast('계획을 불러왔습니다'); }
-      catch(err){ alert('가져오기 실패: 계획 파일이 아닙니다.'); } };
-    r.readAsText(f); };
-  inp.click();
+function pickFile(accept,cb){
+  document.querySelectorAll('.filepick').forEach(x=>x.remove());
+  const inp=document.createElement('input'); inp.type='file'; inp.className='filepick'; if(accept) inp.accept=accept;
+  inp.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0';
+  inp.addEventListener('change',()=>{ const f=inp.files&&inp.files[0]; if(f) cb(f); setTimeout(()=>inp.remove(),0); });
+  document.body.appendChild(inp); inp.click();
 }
+function readPlanText(txt){ // 파일과 붙여넣기가 같이 쓴다
+  let obj; txt=String(txt||'').replace(/^\uFEFF/,'').trim();
+  const a=txt.indexOf('{'), b=txt.lastIndexOf('}');
+  try{ obj=JSON.parse(a>=0&&b>a?txt.slice(a,b+1):txt); applyPlanFile(obj); }
+  catch(err){ alert('가져오기 실패: 계획 파일 내용이 아니거나 일부가 잘렸습니다.\n('+(err.message||err)+')'); return false; }
+  closeModal(); renderAll(); switchTab('plan'); toast('계획을 불러왔습니다 ✓'); return true;
+}
+function importPlan(){
+  showModal(`<h3>내 계획 가져오기</h3>
+    <div class="row"><button class="close" onclick="pickPlanFile()">📁 파일에서 고르기</button></div>
+    <div class="muted" style="text-align:left;margin:12px 2px 4px">파일이 안 되면 계획 내용을 복사해서 아래에 붙여넣으세요.</div>
+    <textarea id="planTxt" class="noteinp" rows="5" placeholder="여기에 붙여넣기" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:16px"></textarea>
+    <div class="row" style="margin-top:10px"><button onclick="readPlanText(document.getElementById('planTxt').value)">붙여넣은 내용 불러오기</button></div>
+    <div class="row"><button onclick="closeModal()">닫기</button></div>`);
+}
+function pickPlanFile(){ pickFile('',f=>{ const r=new FileReader();
+  r.onload=()=>readPlanText(r.result);
+  r.onerror=()=>alert('파일을 읽지 못했습니다. 아래 칸에 내용을 붙여넣어 주세요.');
+  r.readAsText(f); }); }
 function applyPlanFile(obj){
   if(!obj || typeof obj!=='object' || !obj.plan || typeof obj.plan!=='object') throw new Error('plan 없음');
   state.plan=obj.plan;
@@ -2109,13 +2128,11 @@ function buildXlsx(sheets){
   return buildZip(files);
 }
 function importData(){
-  const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
-  inp.onchange=e=>{ const f=e.target.files[0]; if(!f)return; const r=new FileReader();
+  pickFile('',f=>{ const r=new FileReader();
     r.onload=()=>{ try{ const obj=JSON.parse(r.result); state=obj; if(!state.overrides)state.overrides={};
       applyProgramState();
       saveState(state); closeModal(); renderAll(); toast('데이터 복원 완료');}catch(err){ alert('가져오기 실패: 올바른 백업 파일이 아닙니다.'); } };
-    r.readAsText(f); };
-  inp.click();
+    r.readAsText(f); });
 }
 function resetData(){ if(confirm('모든 기록을 지우고 프로그램 초기 데이터로 되돌립니다. 계속할까요?')){
   state=seedState(); rebuildSessions(PROGRAM); saveState(state); closeModal(); renderAll(); toast('초기화 완료'); } }
@@ -2175,8 +2192,7 @@ async function doLogout(){
 
 /* ===== Excel 운동프로그램 불러오기 ===== */
 function importProgram(){
-  const inp=document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xls';
-  inp.onchange=e=>{ const f=e.target.files[0]; if(!f) return;
+  pickFile('.xlsx,.xls',f=>{
     const r=new FileReader();
     r.onload=()=>{ try{
       const wb=XLSX.read(new Uint8Array(r.result),{type:'array'});
@@ -2188,8 +2204,7 @@ function importProgram(){
       toast(`프로그램 불러옴 · ${SESSIONS.length}세션`);
     }catch(err){ alert('엑셀 불러오기 실패: '+err.message); } };
     r.readAsArrayBuffer(f);
-  };
-  inp.click();
+  });
 }
 function parseProgram(wb){
   const weekMeta={W1:'적응기',W2:'볼륨 누적 1',W3:'볼륨 누적 2',W4:'디로드',W5:'재축적',W6:'강도 진행 1',W7:'강도 진행 2',W8:'디로드',W9:'1RM 재측정'};
